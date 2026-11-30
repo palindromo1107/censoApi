@@ -1,9 +1,9 @@
-from helpers.application import app
+from flask_restful import Resource
 
-@app.route("/")
-def index():
-    return {"version": "1.0.0"}, 200
+class IndexResource(Resource):
+    def get(self):
+        return {"versao": "0.0.1"}, 200
 
-@app.route("/health")
-def health():
-    return {"status": "OK"}, 200
+class HealthResource(Resource):
+    def get(self):
+        return {"health": "ok"}, 200

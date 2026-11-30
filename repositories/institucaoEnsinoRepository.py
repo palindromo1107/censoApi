@@ -228,3 +228,21 @@ class InstituicaoEnsinoRepository:
             raise
         finally:
             connection.close()
+
+    def countInstituicoes(self):
+        connection = getConnection()
+        
+        try:
+            cursor = connection.cursor()
+            
+            cursor.execute("select count(*) from tb_instituicao_ensino where deleted = null")
+            
+            quantidade = cursor.fetchone()
+            
+            return quantidade
+        
+        except psycopg2.Error:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
