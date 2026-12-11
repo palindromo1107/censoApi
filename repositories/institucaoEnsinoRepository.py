@@ -94,42 +94,41 @@ class InstituicaoEnsinoRepository:
 
     def postData(self, data):
         connection = getConnection()
-
         try:
-            
-            cursor = connection.cursor()
-
-            cursor.execute("""
-                INSERT INTO tb_instituicao_encino (
-                    co_entidade, no_entidade, no_uf, sg_uf, co_uf,
-                    no_municipio, co_municipio, nu_ano_censo,
-                    qt_mat_bas, qt_mat_inf, qt_mat_fund, qt_mat_med,
-                    qt_mat_prof, qt_mat_eja, qt_mat_esp
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    INSERT INTO tb_instituicao_encino (
+                        co_entidade, no_entidade, no_uf, sg_uf, co_uf,
+                        no_municipio, co_municipio, nu_ano_censo,
+                        qt_mat_bas, qt_mat_inf, qt_mat_fund, qt_mat_med,
+                        qt_mat_prof, qt_mat_eja, qt_mat_esp
+                    )
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    RETURNING id
+                    """,
+                    (
+                        data['co_entidade'],
+                        data['no_entidade'],
+                        data['no_uf'],
+                        data['sg_uf'],
+                        data['co_uf'],
+                        data['no_municipio'],
+                        data['co_municipio'],
+                        data['nu_ano_censo'],
+                        data['qt_mat_bas'],
+                        data['qt_mat_inf'],
+                        data['qt_mat_fund'],
+                        data['qt_mat_med'],
+                        data['qt_mat_prof'],
+                        data['qt_mat_eja'],
+                        data['qt_mat_esp'],
+                    ),
                 )
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-            """,
-                (
-                    data['co_entidade'],
-                    data['no_entidade'],
-                    data['no_uf'],
-                    data['sg_uf'],
-                    data['co_uf'],
-                    data['no_municipio'],
-                    data['co_municipio'],
-                    data['nu_ano_censo'],
-                    data['qt_mat_bas'],
-                    data['qt_mat_inf'],
-                    data['qt_mat_fund'],
-                    data['qt_mat_med'],
-                    data['qt_mat_prof'],
-                    data['qt_mat_eja'],
-                    data['qt_mat_esp']
-                ))
+                novo_id = cursor.fetchone()[0]
 
             connection.commit()
-
-            return self.getInstituicao(cursor.lastrowid())
-
+            return self.getInstituicao(novo_id)
         except psycopg2.Error:
             connection.rollback()
             raise
@@ -231,16 +230,53 @@ class InstituicaoEnsinoRepository:
 
     def countInstituicoes(self):
         connection = getConnection()
-        
         try:
-            cursor = connection.cursor()
-            
-            cursor.execute("select count(*) from tb_instituicao_ensino where deleted = null")
-            
-            quantidade = cursor.fetchone()
-            
-            return quantidade
-        
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    "SELECT COUNT(*) FROM tb_instituicao_encino WHERE deleted IS NULL"
+                )
+                return cursor.fetchone()[0]
+        except psycopg2.Error:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def instituicao_existe(self, id_instituicao):
+        connection = getConnection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT 1
+                    FROM tb_instituicao_encino
+                    WHERE id = %s AND deleted IS NULL
+                    """,
+                    (id_instituicao,),
+                )
+                return cursor.fetchone() is not None
+        except psycopg2.Error:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+    def listar_cursos_por_instituicao(self, id_instituicao):
+        connection = getConnection()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(
+                    """
+                    SELECT id, id_instituicao, co_curso, no_curso, nu_ano_censo
+                    FROM tb_instituicao_curso
+                    WHERE id_instituicao = %s
+                      AND nu_ano_censo = 2025
+                    ORDER BY no_curso
+                    """,
+                    (id_instituicao,),
+                )
+                colunas = [coluna.name for coluna in cursor.description]
+                return [dict(zip(colunas, linha)) for linha in cursor.fetchall()]
         except psycopg2.Error:
             connection.rollback()
             raise

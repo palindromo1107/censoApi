@@ -14,6 +14,9 @@ class InstituicaoEnsinoService:
 
         return self.repository.getInstituicoes(page, perPage)
 
+    def count(self):
+        return self.repository.countInstituicoes()
+
     # TODO: GET ID
     def get_by_id(self, id):
         logger.info(f"Buscando instituição de ID {id}")

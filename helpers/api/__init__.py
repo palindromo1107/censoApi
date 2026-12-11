@@ -1,11 +1,4 @@
 from flask_restful import Api
 
-from controllers.indexControler import IndexResource, HealthResource
-from controllers.indexControler import InstituicoesResource, InstituicaoResource
-
-
-api = Api(prefix='/v1')
-api.add_resource(IndexResource, "/")
-api.add_resource(HealthResource, "/health")
-api.add_resource(InstituicoesResource, "/instituicoesensino")
-api.add_resource(InstituicaoResource, "/instituicoesensino/<int:id>")
+# A API e inicializada pelo app.py depois que todos os Resources forem registrados.
+api = Api()
