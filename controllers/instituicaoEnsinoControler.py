@@ -138,7 +138,7 @@ class InstituicoesIndicadoresControler(Resource):
             return {"mensagem": "Problema ao consultar o banco de dados"}, 500
 
 
-# Rotas de Instituições de Ensino (RF01 e RF03) mantendo compatibilidade com /v1 e variações
+# Rotas de Instituições de Ensino mantendo compatibilidade com /v1 e variações
 api.add_resource(
     InstituicoesControler,
     "/instituicoesEnsino",
