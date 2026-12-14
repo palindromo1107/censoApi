@@ -1,284 +1,313 @@
-import psycopg2
+from datetime import datetime
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import joinedload
 
-from helpers.database import getConnection
+from helpers.database import session_scope
+from models.instituicaoCurso import InstituicaoCurso
 from models.instituicaoEncino import InstituicaoEnsino
+from models.municipio import Municipio
+from models.uf import Uf
+
 
 class InstituicaoEnsinoRepository:
 
-    def row_to_IE(self, row):
-        if row is None:
+    def _resolver_municipio(self, session, data):
+        if data.get("id_municipio"):
+            return data["id_municipio"]
+
+        co_municipio = data.get("co_municipio")
+        if not co_municipio:
             return None
 
-        return InstituicaoEnsino(
-            id=row[0],
-            no_entidade=row[1],
-            co_entidade=row[2],
-            no_uf=row[3],
-            sg_uf=row[4],
-            co_uf=row[5],
-            no_municipio=row[6],
-            co_municipio=row[7],
-            nu_ano_censo=row[8],
-            qt_mat_bas=row[9],
-            qt_mat_inf=row[10],
-            qt_mat_fund=row[11],
-            qt_mat_med=row[12],
-            qt_mat_prof=row[13],
-            qt_mat_eja=row[14],
-            qt_mat_esp=row[15],
-            created=row[16]
+        municipio = session.execute(
+            select(Municipio).where(Municipio.co_municipio == co_municipio)
+        ).scalar_one_or_none()
+
+        if municipio:
+            return municipio.id
+
+        co_uf = data.get("co_uf")
+        if not co_uf:
+            return None
+
+        uf = session.execute(
+            select(Uf).where(Uf.co_uf == co_uf)
+        ).scalar_one_or_none()
+
+        if not uf:
+            uf = Uf(
+                co_uf=co_uf,
+                no_uf=data.get("no_uf") or f"UF {co_uf}",
+                sg_uf=data.get("sg_uf"),
+            )
+            session.add(uf)
+            session.flush()
+
+        municipio = Municipio(
+            co_municipio=co_municipio,
+            no_municipio=data.get("no_municipio") or f"Município {co_municipio}",
+            id_uf=uf.id,
         )
+        session.add(municipio)
+        session.flush()
+        return municipio.id
 
     def getInstituicoes(self, page=1, perPage=100):
-        connection = getConnection()
-
-        try:
-            offset = (page - 1) * perPage
-            
-            cursor = connection.cursor()
-            
-            cursor.execute("""
-                                SELECT id, no_entidade, co_entidade, no_uf, sg_uf, co_uf, 
-                                no_municipio, co_municipio, nu_ano_censo, qt_mat_bas, qt_mat_inf, 
-                                qt_mat_fund, qt_mat_med, qt_mat_prof, qt_mat_eja, qt_mat_esp, created
-                                FROM tb_instituicao_encino WHERE deleted IS NULL
-                                ORDER BY id LIMIT %s OFFSET %s
-                            """,
-                            (perPage, offset)
-                        )
-
-            instituicoesEnsino = [self.row_to_IE(row) for row in cursor.fetchall()]
-
-            return instituicoesEnsino
-
-            """
-            {
-                "data": [
-                    { "id": 1, "nome": "Item 1" },
-                    { "id": 2, "nome": "Item 2" }
-                ],
-                "pagination": {
-                    "page": 1,
-                    "per_page": 10
-                }
-            """
-
-        except psycopg2.Error:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-
-    def getInstituicao(self, id):
-        connection = getConnection()
-
-        try:
-            cursor = connection.cursor()
-            
-            cursor.execute("""
-                SELECT id, no_entidade, co_entidade, no_uf, sg_uf,
-                    co_uf, no_municipio, co_municipio, nu_ano_censo,
-                    qt_mat_bas, qt_mat_inf, qt_mat_fund, qt_mat_med,
-                    qt_mat_prof, qt_mat_eja, qt_mat_esp, created
-                FROM tb_instituicao_encino
-                WHERE id = %s AND deleted IS NULL
-            """, (id,))
-
-            return self.row_to_IE(cursor.fetchone())
-
-        except psycopg2.Error:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-
-    def postData(self, data):
-        connection = getConnection()
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    INSERT INTO tb_instituicao_encino (
-                        co_entidade, no_entidade, no_uf, sg_uf, co_uf,
-                        no_municipio, co_municipio, nu_ano_censo,
-                        qt_mat_bas, qt_mat_inf, qt_mat_fund, qt_mat_med,
-                        qt_mat_prof, qt_mat_eja, qt_mat_esp
-                    )
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
-                    RETURNING id
-                    """,
-                    (
-                        data['co_entidade'],
-                        data['no_entidade'],
-                        data['no_uf'],
-                        data['sg_uf'],
-                        data['co_uf'],
-                        data['no_municipio'],
-                        data['co_municipio'],
-                        data['nu_ano_censo'],
-                        data['qt_mat_bas'],
-                        data['qt_mat_inf'],
-                        data['qt_mat_fund'],
-                        data['qt_mat_med'],
-                        data['qt_mat_prof'],
-                        data['qt_mat_eja'],
-                        data['qt_mat_esp'],
-                    ),
+        offset = (page - 1) * perPage
+        with session_scope() as session:
+            stmt = (
+                select(InstituicaoEnsino)
+                .options(
+                    joinedload(InstituicaoEnsino.municipio).joinedload(Municipio.uf)
                 )
-                novo_id = cursor.fetchone()[0]
-
-            connection.commit()
-            return self.getInstituicao(novo_id)
-        except psycopg2.Error:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-
-    def deleteInstituicao(self, id):
-        connection = getConnection()
-
-        try:
-            
-            cursor = connection.cursor()
-
-            cursor.execute("""
-                UPDATE tb_instituicao_encino
-                SET deleted = CURRENT_TIMESTAMP
-                WHERE id = %s AND deleted IS NULL
-            """, (id,))
-
-            if cursor.rowcount == 0:
-                return None
-
-            connection.commit()
-            
-            cursor.execute("""
-                            SELECT id, no_entidade, co_entidade, no_uf, sg_uf, 
-                            co_uf, no_municipio, co_municipio, nu_ano_censo, 
-                            qt_mat_bas, qt_mat_inf, qt_mat_fund, qt_mat_med, 
-                            qt_mat_prof, qt_mat_eja, qt_mat_esp, created
-                            FROM tb_instituicao_encino WHERE id = %s
-                        """, (id,))
-
-            return self.row_to_IE(
-                cursor.fetchone()
+                .where(InstituicaoEnsino.deleted.is_(None))
+                .order_by(InstituicaoEnsino.id)
+                .limit(perPage)
+                .offset(offset)
             )
-
-        except psycopg2.Error:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-
-    def putData(self, id, data):
-        connection = getConnection()
-
-        try:
-            
-            cursor = connection.cursor()
-
-            cursor.execute("""
-                UPDATE tb_instituicao_encino
-                SET co_entidade = %s, no_entidade = %s, no_uf = %s,
-                    sg_uf = %s, co_uf = %s, no_municipio = %s,
-                    co_municipio = %s, nu_ano_censo = %s,
-                    qt_mat_bas = %s, qt_mat_inf = %s, qt_mat_fund = %s,
-                    qt_mat_med = %s, qt_mat_prof = %s, qt_mat_eja = %s,
-                    qt_mat_esp = %s
-                WHERE id = %s AND deleted IS NULL
-            """,(
-                data['co_entidade'],
-                data['no_entidade'],
-                data['no_uf'],
-                data['sg_uf'],
-                data['co_uf'],
-                data['no_municipio'],
-                data['co_municipio'],
-                data['nu_ano_censo'],
-                data['qt_mat_bas'],
-                data['qt_mat_inf'],
-                data['qt_mat_fund'],
-                data['qt_mat_med'],
-                data['qt_mat_prof'],
-                data['qt_mat_eja'],
-                data['qt_mat_esp'],
-                id
-            ))
-
-            if cursor.rowcount == 0:
-                return None
-
-            connection.commit()
-
-            cursor.execute("""
-                SELECT id, no_entidade, co_entidade, no_uf, sg_uf,
-                    co_uf, no_municipio, co_municipio, nu_ano_censo,
-                    qt_mat_bas, qt_mat_inf, qt_mat_fund, qt_mat_med,
-                    qt_mat_prof, qt_mat_eja, qt_mat_esp, created
-                FROM tb_instituicao_encino
-                WHERE id = %s
-            """, (id,))
-
-            return self.row_to_IE(cursor.fetchone())
-
-        except psycopg2.Error:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+            instituicoes = session.execute(stmt).scalars().unique().all()
+            session.expunge_all()
+            return instituicoes
 
     def countInstituicoes(self):
-        connection = getConnection()
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "SELECT COUNT(*) FROM tb_instituicao_encino WHERE deleted IS NULL"
+        with session_scope() as session:
+            stmt = select(func.count(InstituicaoEnsino.id)).where(
+                InstituicaoEnsino.deleted.is_(None)
+            )
+            return session.execute(stmt).scalar_one()
+
+    def getInstituicao(self, id):
+        with session_scope() as session:
+            stmt = (
+                select(InstituicaoEnsino)
+                .options(
+                    joinedload(InstituicaoEnsino.municipio).joinedload(Municipio.uf)
                 )
-                return cursor.fetchone()[0]
-        except psycopg2.Error:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+                .where(
+                    InstituicaoEnsino.id == id,
+                    InstituicaoEnsino.deleted.is_(None),
+                )
+            )
+            instituicao = session.execute(stmt).scalar_one_or_none()
+            if instituicao:
+                session.expunge_all()
+            return instituicao
+
+    def getByCodigoEntidade(self, co_entidade):
+        with session_scope() as session:
+            stmt = select(InstituicaoEnsino).where(
+                InstituicaoEnsino.co_entidade == co_entidade
+            )
+            instituicao = session.execute(stmt).scalar_one_or_none()
+            if instituicao:
+                session.expunge(instituicao)
+            return instituicao
+
+    def postData(self, data):
+        with session_scope() as session:
+            id_municipio = self._resolver_municipio(session, data)
+
+            nova_instituicao = InstituicaoEnsino(
+                co_entidade=data["co_entidade"],
+                no_entidade=data["no_entidade"],
+                id_municipio=id_municipio,
+                nu_ano_censo=data["nu_ano_censo"],
+                qt_mat_bas=data.get("qt_mat_bas"),
+                qt_mat_inf=data.get("qt_mat_inf"),
+                qt_mat_fund=data.get("qt_mat_fund"),
+                qt_mat_med=data.get("qt_mat_med"),
+                qt_mat_prof=data.get("qt_mat_prof"),
+                qt_mat_eja=data.get("qt_mat_eja"),
+                qt_mat_esp=data.get("qt_mat_esp"),
+                in_internet=data.get("in_internet"),
+                in_biblioteca=data.get("in_biblioteca"),
+                in_laboratorio_informatica=data.get("in_laboratorio_informatica"),
+                in_quadra_esportes=data.get("in_quadra_esportes"),
+                in_acessibilidade=data.get("in_acessibilidade"),
+                in_agua_potavel=data.get("in_agua_potavel"),
+                in_esgoto_inexistente=data.get("in_esgoto_inexistente"),
+                in_esgoto_rede_publica=data.get("in_esgoto_rede_publica"),
+            )
+            session.add(nova_instituicao)
+            session.flush()
+            novo_id = nova_instituicao.id
+
+        return self.getInstituicao(novo_id)
+
+    def putData(self, id, data):
+        with session_scope() as session:
+            instituicao = session.execute(
+                select(InstituicaoEnsino).where(
+                    InstituicaoEnsino.id == id,
+                    InstituicaoEnsino.deleted.is_(None),
+                )
+            ).scalar_one_or_none()
+
+            if instituicao is None:
+                return None
+
+            if any(k in data for k in ("id_municipio", "co_municipio")):
+                instituicao.id_municipio = self._resolver_municipio(session, data)
+
+            campos_atualizaveis = [
+                "co_entidade",
+                "no_entidade",
+                "nu_ano_censo",
+                "qt_mat_bas",
+                "qt_mat_inf",
+                "qt_mat_fund",
+                "qt_mat_med",
+                "qt_mat_prof",
+                "qt_mat_eja",
+                "qt_mat_esp",
+                "in_internet",
+                "in_biblioteca",
+                "in_laboratorio_informatica",
+                "in_quadra_esportes",
+                "in_acessibilidade",
+                "in_agua_potavel",
+                "in_esgoto_inexistente",
+                "in_esgoto_rede_publica",
+            ]
+            for campo in campos_atualizaveis:
+                if campo in data:
+                    setattr(instituicao, campo, data[campo])
+
+            session.flush()
+
+        return self.getInstituicao(id)
+
+    def deleteInstituicao(self, id):
+        with session_scope() as session:
+            stmt = (
+                select(InstituicaoEnsino)
+                .options(
+                    joinedload(InstituicaoEnsino.municipio).joinedload(Municipio.uf)
+                )
+                .where(
+                    InstituicaoEnsino.id == id,
+                    InstituicaoEnsino.deleted.is_(None),
+                )
+            )
+            instituicao = session.execute(stmt).scalar_one_or_none()
+
+            if instituicao is None:
+                return None
+
+            instituicao.deleted = datetime.utcnow()
+            session.flush()
+            session.expunge_all()
+            return instituicao
 
     def instituicao_existe(self, id_instituicao):
-        connection = getConnection()
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT 1
-                    FROM tb_instituicao_encino
-                    WHERE id = %s AND deleted IS NULL
-                    """,
-                    (id_instituicao,),
-                )
-                return cursor.fetchone() is not None
-        except psycopg2.Error:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+        with session_scope() as session:
+            stmt = select(InstituicaoEnsino.id).where(
+                InstituicaoEnsino.id == id_instituicao,
+                InstituicaoEnsino.deleted.is_(None),
+            )
+            return session.execute(stmt).scalar_one_or_none() is not None
 
-    def listar_cursos_por_instituicao(self, id_instituicao):
-        connection = getConnection()
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT id, id_instituicao, co_curso, no_curso, nu_ano_censo
-                    FROM tb_instituicao_curso
-                    WHERE id_instituicao = %s
-                      AND nu_ano_censo = 2025
-                    ORDER BY no_curso
-                    """,
-                    (id_instituicao,),
+    # RF03: Indicadores de infraestrutura das Instituições de Ensino por Estado (co_uf)
+    def get_indicadores_por_uf(self, co_uf):
+        with session_scope() as session:
+            uf = session.execute(
+                select(Uf).where(Uf.co_uf == co_uf)
+            ).scalar_one_or_none()
+
+            if uf is None:
+                return None
+
+            stmt = (
+                select(
+                    func.count(InstituicaoEnsino.id).label("qt_instituicao_ensino"),
+                    func.coalesce(
+                        func.sum(case((InstituicaoEnsino.in_internet.is_(True), 1), else_=0)),
+                        0,
+                    ).label("qt_internet"),
+                    func.coalesce(
+                        func.sum(case((InstituicaoEnsino.in_biblioteca.is_(True), 1), else_=0)),
+                        0,
+                    ).label("qt_biblioteca"),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (InstituicaoEnsino.in_laboratorio_informatica.is_(True), 1),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ).label("qt_lab_informatica"),
+                    func.coalesce(
+                        func.sum(
+                            case((InstituicaoEnsino.in_quadra_esportes.is_(True), 1), else_=0)
+                        ),
+                        0,
+                    ).label("qt_quadra"),
+                    func.coalesce(
+                        func.sum(
+                            case((InstituicaoEnsino.in_acessibilidade.is_(True), 1), else_=0)
+                        ),
+                        0,
+                    ).label("qt_acessibilidade"),
+                    func.coalesce(
+                        func.sum(
+                            case((InstituicaoEnsino.in_agua_potavel.is_(True), 1), else_=0)
+                        ),
+                        0,
+                    ).label("qt_agua_potavel"),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (InstituicaoEnsino.in_esgoto_rede_publica.is_(True), 1),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ).label("qt_esgoto_rede_publica"),
+                    func.coalesce(
+                        func.sum(
+                            case(
+                                (InstituicaoEnsino.in_esgoto_inexistente.is_(True), 1),
+                                else_=0,
+                            )
+                        ),
+                        0,
+                    ).label("qt_esgoto_inexistente"),
                 )
-                colunas = [coluna.name for coluna in cursor.description]
-                return [dict(zip(colunas, linha)) for linha in cursor.fetchall()]
-        except psycopg2.Error:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+                .select_from(InstituicaoEnsino)
+                .join(Municipio, InstituicaoEnsino.id_municipio == Municipio.id)
+                .join(Uf, Municipio.id_uf == Uf.id)
+                .where(
+                    Uf.co_uf == co_uf,
+                    InstituicaoEnsino.deleted.is_(None),
+                )
+            )
+
+            row = session.execute(stmt).one()
+            return {
+                "co_uf": uf.co_uf,
+                "no_uf": uf.no_uf,
+                "sg_uf": uf.sg_uf,
+                "qt_instituicao_ensino": int(row.qt_instituicao_ensino or 0),
+                "qt_internet": int(row.qt_internet or 0),
+                "qt_biblioteca": int(row.qt_biblioteca or 0),
+                "qt_lab_informatica": int(row.qt_lab_informatica or 0),
+                "qt_quadra": int(row.qt_quadra or 0),
+                "qt_acessibilidade": int(row.qt_acessibilidade or 0),
+                "qt_agua_potavel": int(row.qt_agua_potavel or 0),
+                "qt_esgoto": int(row.qt_esgoto_rede_publica or 0),
+                "qt_esgoto_rede_publica": int(row.qt_esgoto_rede_publica or 0),
+                "qt_esgoto_inexistente": int(row.qt_esgoto_inexistente or 0),
+            }
+
+    # --- Métodos de Cursos mantidos também neste repositório para compatibilidade ---
+    def listar_cursos_por_instituicao(self, id_instituicao):
+        with session_scope() as session:
+            stmt = (
+                select(InstituicaoCurso)
+                .where(InstituicaoCurso.id_instituicao == id_instituicao)
+                .order_by(InstituicaoCurso.no_curso)
+            )
+            cursos = session.execute(stmt).scalars().all()
+            session.expunge_all()
+            return cursos

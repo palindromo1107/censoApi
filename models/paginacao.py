@@ -1,5 +1,7 @@
-from marshmallow import Schema
+from marshmallow import Schema, fields
+
 
 class PaginacaoSchema(Schema):
-    def __init__(self):
-        pass
+    page = fields.Int()
+    perPage = fields.Int()
+    size = fields.Int()

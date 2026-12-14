@@ -1,30 +1,39 @@
-from flask import g
-from helpers.application import app
+from contextlib import contextmanager
+from sqlalchemy import create_engine
+from sqlalchemy.orm import declarative_base, scoped_session, sessionmaker
+
 from helpers.environment import environment
-import psycopg2
 
-DB_NAME= environment.get("DB_NAME")
-DB_HOST= environment.get("DB_HOST")
-DB_PORT= environment.get("DB_PORT")
-DB_USER= environment.get("DB_USER")
-DB_PASSWORD= environment.get("DB_PASSWORD")
+DB_NAME = environment.get("DB_NAME", "censoescolar")
+DB_HOST = environment.get("DB_HOST", "localhost")
+DB_PORT = environment.get("DB_PORT", "5435")
+DB_USER = environment.get("DB_USER", "postgres")
+DB_PASSWORD = environment.get("DB_PASSWORD", "123456")
 
-def getConnection():
-    conn = getattr(g, '_database', None)
+DATABASE_URL = (
+    f"postgresql+psycopg2://{DB_USER}:{DB_PASSWORD}@{DB_HOST}:{DB_PORT}/{DB_NAME}"
+)
 
-    conn = conn = psycopg2.connect(
-            database=DB_NAME,
-            user=DB_USER,
-            password=DB_PASSWORD,
-            host=DB_HOST,
-            port=DB_PORT
-        )
+engine = create_engine(DATABASE_URL, pool_pre_ping=True, future=True)
+SessionLocal = scoped_session(
+    sessionmaker(autocommit=False, autoflush=False, bind=engine)
+)
 
-    if conn is not None:
-        return conn
+Base = declarative_base()
 
-app.teardown_appcontext
-def closeConnection(exeption):
-    conn = getattr(g, '_database', None)
-    if conn is not None:
-        conn.close()
+
+def get_session():
+    return SessionLocal()
+
+
+@contextmanager
+def session_scope():
+    session = SessionLocal()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()
